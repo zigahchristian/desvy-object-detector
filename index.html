@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Desvy International School Object Detection in Browser</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.15.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#667eea',
+                        'primary-dark': '#764ba2',
+                        secondary: '#10b981',
+                        'secondary-dark': '#059669',
+                        danger: '#ef4444',
+                        warning: '#f59e0b',
+                        info: '#3b82f6'
+                    },
+                    animation: {
+                        'spin-slow': 'spin 2s linear infinite',
+                        'pulse-slow': 'pulse 3s ease-in-out infinite',
+                        'bounce-slow': 'bounce 2s infinite'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: linear-gradient(135deg, #764ba2, #667eea);
+        }
+        
+        /* Range slider styling */
+        input[type="range"] {
+            -webkit-appearance: none;
+            height: 6px;
+            border-radius: 3px;
+            background: rgba(255, 255, 255, 0.2);
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #667eea;
+            cursor: pointer;
+            border: 3px solid white;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #667eea;
+            cursor: pointer;
+            border: 3px solid white;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+        
+        /* Gradient text */
+        .gradient-text {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        /* Video container aspect ratio */
+        .video-container {
+            position: relative;
+            width: 100%;
+            padding-bottom: 56.25%; /* 16:9 Aspect Ratio */
+        }
+        .video-container > * {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        
+        /* Custom colors for object categories */
+        .object-person {
+            background-color: #ef4444;
+            color: white;
+            border-color: #ef4444;
+        }
+        
+        .object-vehicle {
+            background-color: #3b82f6;
+            color: white;
+            border-color: #3b82f6;
+        }
+        
+        .object-animal {
+            background-color: #10b981;
+            color: white;
+            border-color: #10b981;
+        }
+        
+        .object-food {
+            background-color: #f59e0b;
+            color: white;
+            border-color: #f59e0b;
+        }
+        
+        .object-electronic {
+            background-color: #8b5cf6;
+            color: white;
+            border-color: #8b5cf6;
+        }
+        
+        .object-furniture {
+            background-color: #ec4899;
+            color: white;
+            border-color: #ec4899;
+        }
+        
+        .object-sports {
+            background-color: #06b6d4;
+            color: white;
+            border-color: #06b6d4;
+        }
+        
+        .object-kitchen {
+            background-color: #84cc16;
+            color: white;
+            border-color: #84cc16;
+        }
+        
+        .object-default {
+            background-color: #64748b;
+            color: white;
+            border-color: #64748b;
+        }
+        
+        /* Style for object labels */
+        .object-label {
+            font-weight: bold;
+            font-size: 12px;
+            padding: 3px 6px;
+            border-radius: 4px;
+            text-transform: capitalize;
+            white-space: nowrap;
+            display: inline-block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-primary to-primary-dark text-white p-4 md:p-6">
+    <!-- Loading Overlay -->
+    <div id="loading" class="hidden fixed inset-0 bg-black bg-opacity-80 z-50 flex flex-col items-center justify-center">
+        <div class="w-12 h-12 border-4 border-white border-opacity-30 border-t-primary rounded-full animate-spin mb-4"></div>
+        <p class="text-lg font-medium">Loading AI Model...</p>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="notification" class="hidden fixed bottom-4 right-4 bg-gradient-to-r from-secondary to-secondary-dark text-white px-6 py-4 rounded-xl shadow-xl transform translate-y-20 transition-transform duration-300 z-40 max-w-sm"></div>
+
+    <!-- Main Container -->
+    <div class="max-w-7xl mx-auto bg-white bg-opacity-10 backdrop-blur-lg rounded-2xl shadow-2xl border border-white border-opacity-20 p-6 md:p-8 space-y-8">
+        <!-- Header -->
+        <header class="text-center border-b border-white border-opacity-20 pb-6">
+            <h1 class="text-3xl md:text-4xl font-bold mb-3 text-white">Desvy Object Detection</h1>
+            <p class="text-lg text-white text-opacity-90">Real-time 80-class object detection using your webcam</p>
+        </header>
+
+        <!-- Video Section -->
+        <div class="bg-black rounded-xl shadow-xl overflow-hidden">
+            <div class="video-container">
+                <video id="webcam" class="object-cover" autoplay playsinline muted></video>
+                <canvas id="outputCanvas" class="pointer-events-none"></canvas>
+            </div>
+        </div>
+
+        <!-- Controls Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Controls Column -->
+            <div class="space-y-6">
+                <!-- Basic Controls -->
+                <div class="bg-black bg-opacity-30 rounded-xl p-6 border border-white border-opacity-10">
+                    <h2 class="text-xl font-bold mb-4 pb-3 border-b border-white border-opacity-20">Controls</h2>
+                    <div class="space-y-3">
+                        <button id="startBtn" onclick="startDetection()" class="w-full bg-gradient-to-r from-primary to-primary-dark text-white font-semibold py-3 px-4 rounded-lg hover:opacity-90 transition-all duration-200 transform hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2">
+                            <span>▶</span> Start Detection
+                        </button>
+                        <button id="stopBtn" onclick="stopDetection()" disabled class="w-full bg-gradient-to-r from-gray-600 to-gray-700 text-white font-semibold py-3 px-4 rounded-lg opacity-50 cursor-not-allowed flex items-center justify-center gap-2">
+                            <span>⏹</span> Stop Detection
+                        </button>
+                        <button id="captureBtn" onclick="captureImage()" disabled class="w-full bg-gradient-to-r from-info to-blue-500 text-white font-semibold py-3 px-4 rounded-lg opacity-50 cursor-not-allowed hover:opacity-90 transition-all duration-200 flex items-center justify-center gap-2">
+                            <span>📸</span> Capture Image
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Legend -->
+                <div class="bg-black bg-opacity-30 rounded-xl p-6 border border-white border-opacity-10">
+                    <h2 class="text-xl font-bold mb-4 pb-3 border-b border-white border-opacity-20">Color Legend</h2>
+                    <div class="space-y-2">
+                        <div class="flex items-center gap-3">
+                            <div class="w-4 h-4 rounded object-person"></div>
+                            <span class="text-sm">Person</span>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <div class="w-4 h-4 rounded object-vehicle"></div>
+                            <span class="text-sm">Vehicle</span>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <div class="w-4 h-4 rounded object-animal"></div>
+                            <span class="text-sm">Animal</span>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <div class="w-4 h-4 rounded object-food"></div>
+                            <span class="text-sm">Food</span>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <div class="w-4 h-4 rounded object-electronic"></div>
+                            <span class="text-sm">Electronic</span>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <div class="w-4 h-4 rounded object-default"></div>
+                            <span class="text-sm">Other</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Settings Column -->
+            <div class="space-y-6">
+                <!-- Detection Settings -->
+                <div class="bg-black bg-opacity-30 rounded-xl p-6 border border-white border-opacity-10">
+                    <h2 class="text-xl font-bold mb-4 pb-3 border-b border-white border-opacity-20">Settings</h2>
+                    
+                    <!-- Confidence Slider -->
+                    <div class="space-y-4">
+                        <div class="flex justify-between items-center">
+                            <span class="font-medium">Confidence Threshold</span>
+                            <span id="confidenceValue" class="font-bold">0.50</span>
+                        </div>
+                        <input type="range" id="confidenceSlider" min="0" max="100" value="50" 
+                               oninput="updateConfidence()" class="w-full">
+                    </div>
+
+                    <!-- Speed Slider -->
+                    <div class="space-y-4 mt-6">
+                        <div class="flex justify-between items-center">
+                            <span class="font-medium">Detection Speed</span>
+                            <span id="speedValue" class="font-bold">Medium</span>
+                        </div>
+                        <input type="range" id="speedSlider" min="1" max="10" value="5" 
+                               oninput="updateSpeed()" class="w-full">
+                    </div>
+                </div>
+
+                <!-- Statistics -->
+                <div class="bg-black bg-opacity-30 rounded-xl p-6 border border-white border-opacity-10">
+                    <h2 class="text-xl font-bold mb-4 pb-3 border-b border-white border-opacity-20">Statistics</h2>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-white bg-opacity-10 rounded-lg p-4 text-center">
+                            <div id="fpsCounter" class="text-2xl font-bold text-green-400">0</div>
+                            <div class="text-sm text-white text-opacity-70 mt-1">FPS</div>
+                        </div>
+                        <div class="bg-white bg-opacity-10 rounded-lg p-4 text-center">
+                            <div id="objectCount" class="text-2xl font-bold text-green-400">0</div>
+                            <div class="text-sm text-white text-opacity-70 mt-1">Objects</div>
+                        </div>
+                        <div class="bg-white bg-opacity-10 rounded-lg p-4 text-center">
+                            <div id="detectionTime" class="text-2xl font-bold text-green-400">0ms</div>
+                            <div class="text-sm text-white text-opacity-70 mt-1">Inference</div>
+                        </div>
+                        <div class="bg-white bg-opacity-10 rounded-lg p-4 text-center">
+                            <div id="totalDetections" class="text-2xl font-bold text-green-400">0</div>
+                            <div class="text-sm text-white text-opacity-70 mt-1">Total</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detected Objects Column -->
+            <div class="lg:col-span-1">
+                <div class="bg-black bg-opacity-30 rounded-xl p-6 border border-white border-opacity-10 h-full">
+                    <div class="flex justify-between items-center mb-4 pb-3 border-b border-white border-opacity-20">
+                        <h2 class="text-xl font-bold">Detected Objects</h2>
+                        <span id="liveBadge" class="bg-red-500 text-xs font-bold px-2 py-1 rounded-full animate-pulse hidden">
+                            LIVE
+                        </span>
+                    </div>
+                    
+                    <div id="detectionList" class="custom-scrollbar max-h-80 overflow-y-auto space-y-2">
+                        <div class="bg-white bg-opacity-10 rounded-lg p-4 flex justify-between items-center opacity-60">
+                            <div>
+                                <div class="font-semibold">Waiting for detection...</div>
+                                <div class="text-xs text-white text-opacity-60 mt-1">Start detection to see objects</div>
+                            </div>
+                            <span class="text-xs font-bold px-2 py-1 rounded-full object-default">
+                                0
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <footer class="text-center border-t border-white border-opacity-20 pt-6">
+            <p class="text-white text-opacity-80">Desvy Object Detection using TensorFlow.js</p>
+            <p class="text-sm text-white text-opacity-60 mt-1">Detects 80 different object categories from the COCO dataset</p>
+        </footer>
+    </div>
+
+    <script>
+        // COCO class names (80 objects)
+        const COCO_CLASSES = [
+            'person', 'bicycle', 'car', 'motorcycle', 'airplane', 'bus', 'train', 'truck', 'boat',
+            'traffic light', 'fire hydrant', 'stop sign', 'parking meter', 'bench', 'bird', 'cat',
+            'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe', 'backpack',
+            'umbrella', 'handbag', 'tie', 'suitcase', 'frisbee', 'skis', 'snowboard', 'sports ball',
+            'kite', 'baseball bat', 'baseball glove', 'skateboard', 'surfboard', 'tennis racket',
+            'bottle', 'wine glass', 'cup', 'fork', 'knife', 'spoon', 'bowl', 'banana', 'apple',
+            'sandwich', 'orange', 'broccoli', 'carrot', 'hot dog', 'pizza', 'donut', 'cake', 'chair',
+            'couch', 'potted plant', 'bed', 'dining table', 'toilet', 'tv', 'laptop', 'mouse', 'remote',
+            'keyboard', 'cell phone', 'microwave', 'oven', 'toaster', 'sink', 'refrigerator', 'book',
+            'clock', 'vase', 'scissors', 'teddy bear', 'hair drier', 'toothbrush'
+        ];
+
+        // Color mapping for object categories
+        const OBJECT_COLORS = {
+            // Person
+            'person': { bg: '#ef4444', text: 'white', class: 'object-person' },
+            
+            // Vehicles
+            'bicycle': { bg: '#3b82f6', text: 'white', class: 'object-vehicle' },
+            'car': { bg: '#3b82f6', text: 'white', class: 'object-vehicle' },
+            'motorcycle': { bg: '#3b82f6', text: 'white', class: 'object-vehicle' },
+            'airplane': { bg: '#3b82f6', text: 'white', class: 'object-vehicle' },
+            'bus': { bg: '#3b82f6', text: 'white', class: 'object-vehicle' },
+            'train': { bg: '#3b82f6', text: 'white', class: 'object-vehicle' },
+            'truck': { bg: '#3b82f6', text: 'white', class: 'object-vehicle' },
+            'boat': { bg: '#3b82f6', text: 'white', class: 'object-vehicle' },
+            
+            // Animals
+            'bird': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            'cat': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            'dog': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            'horse': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            'sheep': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            'cow': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            'elephant': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            'bear': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            'zebra': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            'giraffe': { bg: '#10b981', text: 'white', class: 'object-animal' },
+            
+            // Food & Drink
+            'bottle': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'wine glass': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'cup': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'fork': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'knife': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'spoon': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'bowl': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'banana': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'apple': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'sandwich': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'orange': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'broccoli': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'carrot': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'hot dog': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'pizza': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'donut': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            'cake': { bg: '#f59e0b', text: 'white', class: 'object-food' },
+            
+            // Electronics
+            'tv': { bg: '#8b5cf6', text: 'white', class: 'object-electronic' },
+            'laptop': { bg: '#8b5cf6', text: 'white', class: 'object-electronic' },
+            'mouse': { bg: '#8b5cf6', text: 'white', class: 'object-electronic' },
+            'remote': { bg: '#8b5cf6', text: 'white', class: 'object-electronic' },
+            'keyboard': { bg: '#8b5cf6', text: 'white', class: 'object-electronic' },
+            'cell phone': { bg: '#8b5cf6', text: 'white', class: 'object-electronic' },
+            
+            // Furniture
+            'chair': { bg: '#ec4899', text: 'white', class: 'object-furniture' },
+            'couch': { bg: '#ec4899', text: 'white', class: 'object-furniture' },
+            'bed': { bg: '#ec4899', text: 'white', class: 'object-furniture' },
+            'dining table': { bg: '#ec4899', text: 'white', class: 'object-furniture' },
+            'toilet': { bg: '#ec4899', text: 'white', class: 'object-furniture' },
+            
+            // Sports
+            'sports ball': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            'frisbee': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            'skis': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            'snowboard': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            'kite': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            'baseball bat': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            'baseball glove': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            'skateboard': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            'surfboard': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            'tennis racket': { bg: '#06b6d4', text: 'white', class: 'object-sports' },
+            
+            // Kitchen
+            'microwave': { bg: '#84cc16', text: 'white', class: 'object-kitchen' },
+            'oven': { bg: '#84cc16', text: 'white', class: 'object-kitchen' },
+            'toaster': { bg: '#84cc16', text: 'white', class: 'object-kitchen' },
+            'sink': { bg: '#84cc16', text: 'white', class: 'object-kitchen' },
+            'refrigerator': { bg: '#84cc16', text: 'white', class: 'object-kitchen' },
+            
+            // Default
+            'default': { bg: '#64748b', text: 'white', class: 'object-default' }
+        };
+
+        // State variables
+        let model = null;
+        let isDetecting = false;
+        let detectionInterval = 100;
+        let confidenceThreshold = 0.5;
+        let stream = null;
+        let detectionIntervalId = null;
+
+        // DOM Elements
+        const elements = {
+            loading: document.getElementById('loading'),
+            notification: document.getElementById('notification'),
+            webcam: document.getElementById('webcam'),
+            canvas: document.getElementById('outputCanvas'),
+            startBtn: document.getElementById('startBtn'),
+            stopBtn: document.getElementById('stopBtn'),
+            captureBtn: document.getElementById('captureBtn'),
+            confidenceSlider: document.getElementById('confidenceSlider'),
+            confidenceValue: document.getElementById('confidenceValue'),
+            speedSlider: document.getElementById('speedSlider'),
+            speedValue: document.getElementById('speedValue'),
+            fpsCounter: document.getElementById('fpsCounter'),
+            objectCount: document.getElementById('objectCount'),
+            detectionTime: document.getElementById('detectionTime'),
+            totalDetections: document.getElementById('totalDetections'),
+            detectionList: document.getElementById('detectionList'),
+            liveBadge: document.getElementById('liveBadge')
+        };
+
+        // Statistics
+        let stats = {
+            fps: 0,
+            frameCount: 0,
+            lastFpsUpdate: Date.now(),
+            totalDetectionsCount: 0,
+            lastDetectionTime: 0
+        };
+
+        // Get color for object class
+        function getObjectColor(className) {
+            return OBJECT_COLORS[className] || OBJECT_COLORS.default;
+        }
+
+        // Show notification
+        function showNotification(message, type = 'success') {
+            const notification = elements.notification;
+            notification.textContent = message;
+            
+            if (type === 'error') {
+                notification.className = 'hidden fixed bottom-4 right-4 bg-gradient-to-r from-red-500 to-red-600 text-white px-6 py-4 rounded-xl shadow-xl transform translate-y-20 transition-transform duration-300 z-40 max-w-sm';
+            } else if (type === 'warning') {
+                notification.className = 'hidden fixed bottom-4 right-4 bg-gradient-to-r from-yellow-500 to-yellow-600 text-white px-6 py-4 rounded-xl shadow-xl transform translate-y-20 transition-transform duration-300 z-40 max-w-sm';
+            } else {
+                notification.className = 'hidden fixed bottom-4 right-4 bg-gradient-to-r from-green-500 to-green-600 text-white px-6 py-4 rounded-xl shadow-xl transform translate-y-20 transition-transform duration-300 z-40 max-w-sm';
+            }
+            
+            notification.classList.remove('hidden');
+            notification.classList.add('translate-y-0');
+            
+            setTimeout(() => {
+                notification.classList.remove('translate-y-0');
+                notification.classList.add('translate-y-20');
+                setTimeout(() => notification.classList.add('hidden'), 300);
+            }, 3000);
+        }
+
+        // Load model
+        async function loadModel() {
+            try {
+                elements.loading.classList.remove('hidden');
+                showNotification('Loading AI model... This may take a minute.', 'warning');
+                
+                model = await cocoSsd.load({
+                    base: 'lite_mobilenet_v2'
+                });
+                
+                elements.loading.classList.add('hidden');
+                showNotification('Model loaded successfully!', 'success');
+                
+                // Enable start button
+                elements.startBtn.disabled = false;
+                elements.startBtn.className = 'w-full bg-gradient-to-r from-primary to-primary-dark text-white font-semibold py-3 px-4 rounded-lg hover:opacity-90 transition-all duration-200 transform hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2';
+                
+            } catch (error) {
+                console.error('Error loading model:', error);
+                showNotification('Error loading model. Please refresh the page.', 'error');
+                elements.loading.classList.add('hidden');
+            }
+        }
+
+        // Setup webcam
+        async function setupWebcam() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: 'user'
+                    },
+                    audio: false
+                });
+                
+                elements.webcam.srcObject = stream;
+                
+                // Set canvas size to match video
+                elements.webcam.onloadedmetadata = () => {
+                    elements.canvas.width = elements.webcam.videoWidth;
+                    elements.canvas.height = elements.webcam.videoHeight;
+                };
+                
+                return true;
+            } catch (error) {
+                console.error('Error accessing webcam:', error);
+                showNotification('Could not access webcam. Please check permissions.', 'error');
+                return false;
+            }
+        }
+
+        // Start detection
+        async function startDetection() {
+            if (!model) {
+                showNotification('Model not loaded yet. Please wait.', 'error');
+                return;
+            }
+            
+            if (!stream) {
+                const success = await setupWebcam();
+                if (!success) return;
+            }
+            
+            isDetecting = true;
+            elements.startBtn.disabled = true;
+            elements.startBtn.className = 'w-full bg-gradient-to-r from-gray-600 to-gray-700 text-white font-semibold py-3 px-4 rounded-lg opacity-50 cursor-not-allowed flex items-center justify-center gap-2';
+            elements.stopBtn.disabled = false;
+            elements.stopBtn.className = 'w-full bg-gradient-to-r from-red-500 to-red-600 text-white font-semibold py-3 px-4 rounded-lg hover:opacity-90 transition-all duration-200 transform hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2';
+            elements.captureBtn.disabled = false;
+            elements.captureBtn.className = 'w-full bg-gradient-to-r from-info to-blue-500 text-white font-semibold py-3 px-4 rounded-lg hover:opacity-90 transition-all duration-200 transform hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2';
+            elements.liveBadge.classList.remove('hidden');
+            
+            showNotification('Detection started!', 'success');
+            
+            // Start detection loop
+            detectionIntervalId = setInterval(detectFrame, detectionInterval);
+        }
+
+        // Stop detection
+        function stopDetection() {
+            isDetecting = false;
+            clearInterval(detectionIntervalId);
+            
+            elements.startBtn.disabled = false;
+            elements.startBtn.className = 'w-full bg-gradient-to-r from-primary to-primary-dark text-white font-semibold py-3 px-4 rounded-lg hover:opacity-90 transition-all duration-200 transform hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2';
+            elements.stopBtn.disabled = true;
+            elements.stopBtn.className = 'w-full bg-gradient-to-r from-gray-600 to-gray-700 text-white font-semibold py-3 px-4 rounded-lg opacity-50 cursor-not-allowed flex items-center justify-center gap-2';
+            elements.captureBtn.disabled = true;
+            elements.captureBtn.className = 'w-full bg-gradient-to-r from-gray-600 to-gray-700 text-white font-semibold py-3 px-4 rounded-lg opacity-50 cursor-not-allowed flex items-center justify-center gap-2';
+            elements.liveBadge.classList.add('hidden');
+            
+            // Clear canvas
+            const ctx = elements.canvas.getContext('2d');
+            ctx.clearRect(0, 0, elements.canvas.width, elements.canvas.height);
+            
+            showNotification('Detection stopped', 'warning');
+        }
+
+        // Update confidence
+        function updateConfidence() {
+            confidenceThreshold = elements.confidenceSlider.value / 100;
+            elements.confidenceValue.textContent = confidenceThreshold.toFixed(2);
+        }
+
+        // Update speed
+        function updateSpeed() {
+            const speed = parseInt(elements.speedSlider.value);
+            const speeds = [
+                { interval: 1000, label: 'Very Slow' },
+                { interval: 500, label: 'Slow' },
+                { interval: 250, label: 'Medium Slow' },
+                { interval: 166, label: 'Medium' },
+                { interval: 100, label: 'Fast' },
+                { interval: 66, label: 'Very Fast' },
+                { interval: 33, label: 'Extreme' }
+            ];
+            
+            const speedConfig = speeds[Math.min(speed - 1, speeds.length - 1)];
+            detectionInterval = speedConfig.interval;
+            elements.speedValue.textContent = speedConfig.label;
+            
+            if (isDetecting) {
+                clearInterval(detectionIntervalId);
+                detectionIntervalId = setInterval(detectFrame, detectionInterval);
+            }
+        }
+
+        // Detect frame
+        async function detectFrame() {
+            if (!isDetecting || !model) return;
+            
+            const startTime = performance.now();
+            
+            try {
+                const predictions = await model.detect(elements.webcam);
+                const endTime = performance.now();
+                stats.lastDetectionTime = endTime - startTime;
+                
+                const filteredPredictions = predictions.filter(p => p.score >= confidenceThreshold);
+                
+                updateStats(filteredPredictions);
+                drawDetections(filteredPredictions);
+                updateDetectionList(filteredPredictions);
+                
+            } catch (error) {
+                console.error('Error during detection:', error);
+            }
+        }
+
+        // Update statistics
+        function updateStats(predictions) {
+            stats.frameCount++;
+            const now = Date.now();
+            const elapsed = now - stats.lastFpsUpdate;
+            
+            if (elapsed >= 1000) {
+                stats.fps = Math.round((stats.frameCount * 1000) / elapsed);
+                elements.fpsCounter.textContent = stats.fps;
+                stats.frameCount = 0;
+                stats.lastFpsUpdate = now;
+            }
+            
+            elements.objectCount.textContent = predictions.length;
+            elements.detectionTime.textContent = `${Math.round(stats.lastDetectionTime)}ms`;
+            stats.totalDetectionsCount += predictions.length;
+            elements.totalDetections.textContent = stats.totalDetectionsCount;
+        }
+
+        // Draw detections with colored bounding boxes and labels with percentage
+        function drawDetections(predictions) {
+            const ctx = elements.canvas.getContext('2d');
+            const width = elements.canvas.width;
+            const height = elements.canvas.height;
+            
+            // Clear canvas
+            ctx.clearRect(0, 0, width, height);
+            
+            predictions.forEach(prediction => {
+                const [x, y, w, h] = prediction.bbox;
+                const className = prediction.class;
+                const confidence = prediction.score;
+                const colorInfo = getObjectColor(className);
+                
+                // Draw bounding box with specific color
+                ctx.strokeStyle = colorInfo.bg;
+                ctx.lineWidth = 3;
+                ctx.strokeRect(x, y, w, h);
+                
+                // Create label text: "Class: XX%"
+                const label = `${className}: ${Math.round(confidence * 100)}%`;
+                const fontSize = Math.max(12, Math.min(16, width / 50));
+                ctx.font = `bold ${fontSize}px Arial, sans-serif`;
+                const textWidth = ctx.measureText(label).width;
+                const textHeight = fontSize;
+                
+                // Calculate label position (top of bounding box or inside if box is small)
+                const labelY = y - 5 < 0 ? y + textHeight + 10 : y - 8;
+                
+                // Draw label background with same color as bounding box
+                ctx.fillStyle = colorInfo.bg;
+                ctx.fillRect(x - 1, labelY - textHeight - 4, textWidth + 10, textHeight + 8);
+                
+                // Draw label text in white
+                ctx.fillStyle = 'white';
+                ctx.fillText(label, x + 4, labelY);
+                
+                // Optional: Draw corner indicators
+                ctx.strokeStyle = colorInfo.bg;
+                ctx.lineWidth = 2;
+                
+                // Top-left corner
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + 15, y);
+                ctx.moveTo(x, y);
+                ctx.lineTo(x, y + 15);
+                ctx.stroke();
+                
+                // Top-right corner
+                ctx.beginPath();
+                ctx.moveTo(x + w, y);
+                ctx.lineTo(x + w - 15, y);
+                ctx.moveTo(x + w, y);
+                ctx.lineTo(x + w, y + 15);
+                ctx.stroke();
+                
+                // Bottom-left corner
+                ctx.beginPath();
+                ctx.moveTo(x, y + h);
+                ctx.lineTo(x + 15, y + h);
+                ctx.moveTo(x, y + h);
+                ctx.lineTo(x, y + h - 15);
+                ctx.stroke();
+                
+                // Bottom-right corner
+                ctx.beginPath();
+                ctx.moveTo(x + w, y + h);
+                ctx.lineTo(x + w - 15, y + h);
+                ctx.moveTo(x + w, y + h);
+                ctx.lineTo(x + w, y + h - 15);
+                ctx.stroke();
+            });
+        }
+
+        // Update detection list
+        function updateDetectionList(predictions) {
+            const listEl = elements.detectionList;
+            
+            if (predictions.length === 0) {
+                listEl.innerHTML = `
+                    <div class="bg-white bg-opacity-10 rounded-lg p-4 flex justify-between items-center opacity-60">
+                        <div>
+                            <div class="font-semibold">No objects detected</div>
+                            <div class="text-xs text-white text-opacity-60 mt-1">Adjust confidence threshold</div>
+                        </div>
+                        <span class="text-xs font-bold px-2 py-1 rounded-full object-default">
+                            0
+                        </span>
+                    </div>
+                `;
+                return;
+            }
+            
+            // Group predictions by class
+            const grouped = {};
+            predictions.forEach(p => {
+                if (!grouped[p.class]) {
+                    grouped[p.class] = {
+                        count: 0,
+                        maxConfidence: 0,
+                        colorClass: getObjectColor(p.class).class
+                    };
+                }
+                grouped[p.class].count++;
+                grouped[p.class].maxConfidence = Math.max(grouped[p.class].maxConfidence, p.score);
+            });
+            
+            // Sort by count
+            const sorted = Object.entries(grouped).sort((a, b) => b[1].count - a[1].count);
+            
+            // Update list
+            listEl.innerHTML = '';
+            sorted.forEach(([className, data]) => {
+                const item = document.createElement('div');
+                item.className = 'bg-white bg-opacity-10 rounded-lg p-4 flex justify-between items-center hover:bg-opacity-20 transition-colors duration-200';
+                
+                // Add left border with object color
+                item.style.borderLeft = `4px solid ${getObjectColor(className).bg}`;
+                
+                item.innerHTML = `
+                    <div>
+                        <div class="font-semibold">${className.charAt(0).toUpperCase() + className.slice(1)}</div>
+                        <div class="text-xs text-white text-opacity-60 mt-1">Confidence: ${Math.round(data.maxConfidence * 100)}%</div>
+                    </div>
+                    <span class="${data.colorClass} text-xs font-bold px-2 py-1 rounded-full">
+                        ${data.count}
+                    </span>
+                `;
+                
+                listEl.appendChild(item);
+            });
+        }
+
+        // Capture image
+        async function captureImage() {
+            if (!isDetecting) {
+                showNotification('Start detection first to capture image', 'warning');
+                return;
+            }
+            
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = elements.webcam.videoWidth;
+                canvas.height = elements.webcam.videoHeight;
+                
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(elements.webcam, 0, 0);
+                
+                // Get current detections
+                const predictions = await model.detect(elements.webcam);
+                const filtered = predictions.filter(p => p.score >= confidenceThreshold);
+                
+                // Draw detections with colored boxes and percentage
+                filtered.forEach(prediction => {
+                    const [x, y, w, h] = prediction.bbox;
+                    const colorInfo = getObjectColor(prediction.class);
+                    
+                    // Draw bounding box
+                    ctx.strokeStyle = colorInfo.bg;
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(x, y, w, h);
+                    
+                    // Draw label with percentage
+                    const label = `${prediction.class}: ${Math.round(prediction.score * 100)}%`;
+                    ctx.fillStyle = colorInfo.bg;
+                    const fontSize = Math.max(16, canvas.width / 40);
+                    ctx.font = `bold ${fontSize}px Arial`;
+                    const textWidth = ctx.measureText(label).width;
+                    
+                    // Label background
+                    ctx.fillRect(x - 1, y - fontSize - 10, textWidth + 10, fontSize + 12);
+                    
+                    // Label text
+                    ctx.fillStyle = 'white';
+                    ctx.fillText(label, x + 4, y - 4);
+                });
+                
+                // Download image
+                const link = document.createElement('a');
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+                link.download = `detection-${timestamp}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                
+                showNotification('Image captured and saved', 'success');
+                
+            } catch (error) {
+                console.error('Capture error:', error);
+                showNotification('Capture failed', 'error');
+            }
+        }
+
+        // Initialize everything
+        async function initialize() {
+            updateConfidence();
+            updateSpeed();
+            await loadModel();
+            await setupWebcam();
+            
+            showNotification('System ready! Click "Start Detection" to begin.', 'success');
+        }
+
+        // Start initialization
+        window.addEventListener('load', initialize);
+    </script>
+</body>
+</html>
